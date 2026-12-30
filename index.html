@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Drewniane Klocki</title>
+  <meta name="description" content="Minimalistyczna, pastelowa gra typu block puzzle." />
+
+  <meta name="theme-color" content="#F6F4F0" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Klocki" />
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png" />
+  <link rel="icon" href="icons/icon-192.png" />
+  <link rel="manifest" href="manifest.json" />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <!-- Header -->
+    <header class="header">
+      <div class="header-row">
+        <h1 class="title">Drewniane Klocki</h1>
+        <div class="header-buttons">
+          <button id="btn-rankings" class="icon-btn" aria-label="Rankingi">🏆</button>
+          <button id="btn-settings" class="icon-btn" aria-label="Ustawienia">⚙️</button>
+        </div>
+      </div>
+      <div class="scores-row">
+        <div class="score-card" style="border-left-color:#C9BCE0">
+          <div class="score-label">Wynik</div>
+          <div class="score-value" id="score-value">0</div>
+        </div>
+        <div class="score-card" style="border-left-color:#EAD3A0">
+          <div class="score-label">Rekord</div>
+          <div class="score-value" id="best-value">…</div>
+        </div>
+        <button id="btn-undo" class="undo-btn" disabled>↺ Cofnij</button>
+      </div>
+    </header>
+
+    <!-- Board -->
+    <div class="board-wrap">
+      <div class="board-panel">
+        <div id="board" class="board"></div>
+
+        <div id="game-over-overlay" class="overlay hidden">
+          <div class="overlay-title">Koniec gry</div>
+          <div class="overlay-score" id="overlay-score">Wynik: 0</div>
+          <div class="overlay-buttons">
+            <button id="btn-undo-overlay" class="btn-secondary">↺ Cofnij ruch</button>
+            <button id="btn-newgame-overlay" class="btn-primary">Nowa gra</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Tray -->
+    <div class="tray-row">
+      <div id="tray" class="tray"></div>
+      <div class="divider"></div>
+      <div class="side-col">
+        <div class="side-label">Na później</div>
+        <div id="side-slot" class="side-slot"></div>
+      </div>
+    </div>
+
+    <p class="hint">
+      Przeciągnij klocek na planszę, aby go postawić, albo do slotu „Na później”, żeby odłożyć go na bok.
+    </p>
+  </div>
+
+  <!-- Floating dragged piece -->
+  <div id="floating-piece" class="floating-piece hidden"></div>
+
+  <!-- Settings modal -->
+  <div id="settings-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>Ustawienia</span>
+        <button class="modal-close" data-close="settings-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="setting-block">
+          <div class="setting-label">Kolory klocków</div>
+          <div class="segmented" id="color-mode-segmented">
+            <button class="segment" data-mode="multi">Kolorowe</button>
+            <button class="segment" data-mode="single">Jeden kolor</button>
+          </div>
+        </div>
+        <div class="setting-block" id="color-swatch-block">
+          <div class="setting-label">Wybierz kolor</div>
+          <div class="swatches" id="color-swatches"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Rankings modal -->
+  <div id="rankings-modal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span>Rankingi</span>
+        <button class="modal-close" data-close="rankings-modal">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="segmented" id="ranking-tabs">
+          <button class="segment active" data-period="week">Tydzień</button>
+          <button class="segment" data-period="month">Miesiąc</button>
+          <button class="segment" data-period="all">Ogólnie</button>
+        </div>
+        <ol id="ranking-list" class="ranking-list"></ol>
+        <div id="ranking-empty" class="ranking-empty hidden">Brak wyników w tym okresie. Zagraj partię!</div>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
