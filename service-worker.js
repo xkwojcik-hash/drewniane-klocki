@@ -1,13 +1,13 @@
-const CACHE_NAME = "klocki-v2";
+const CACHE_NAME = "klocki-v3";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
   "./manifest.json",
-  "./icons/icon-192.png",
-  "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png",
+  "./icons/icon-192-v2.png",
+  "./icons/icon-512-v2.png",
+  "./icons/apple-touch-icon-v2.png",
 ];
 
 self.addEventListener("install", (event) => {
