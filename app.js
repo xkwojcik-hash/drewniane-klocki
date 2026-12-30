@@ -31,7 +31,8 @@ const SHAPE_POOL = [
   ...rotations4(L_SMALL), ...rotations4(L_LARGE),
 ];
 
-const PALETTE = ["#B8CFC0", "#A9C1DE", "#E7B8C2", "#EAD3A0", "#C9BCE0", "#E3C9A8"];
+const OLD_PALETTE = ["#B8CFC0", "#A9C1DE", "#E7B8C2", "#EAD3A0", "#C9BCE0", "#E3C9A8"];
+const PALETTE = ["#76B28D", "#6C9BD2", "#DE8299", "#E6BC55", "#A48CD0", "#D3935A"];
 const GRID_SIZE = 10;
 const LIFT = 56;
 
@@ -52,7 +53,12 @@ function saveHistory(list) {
 function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || "null");
-    if (s) return s;
+    if (s) {
+      // Kolor zapisany przed zmianą palety zamieniamy na jego nowy odpowiednik.
+      const old = OLD_PALETTE.indexOf(s.singleColor);
+      if (old !== -1) s.singleColor = PALETTE[old];
+      return s;
+    }
   } catch (e) {}
   return { colorMode: "multi", singleColor: PALETTE[1] };
 }
@@ -161,7 +167,7 @@ function renderBoard(dragPreview) {
       const cellColor = board[r][c];
       const key = `${r}-${c}`;
       const flashing = flashCells.some(([fr, fc]) => fr === r && fc === c);
-      el.classList.remove("preview-invalid");
+      el.classList.remove("preview-invalid", "filled");
       if (flashing) {
         el.style.background = "#FFFFFF";
       } else if (dragPreview && dragPreview.validSet.has(key)) {
@@ -171,6 +177,7 @@ function renderBoard(dragPreview) {
         el.style.background = "";
       } else {
         el.style.background = cellColor || "";
+        if (cellColor) el.classList.add("filled");
       }
     }
   }

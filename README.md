@@ -1,4 +1,4 @@
-# Drewniane Klocki
+# Klocki
 
 Minimalistyczna, pastelowa gra logiczna typu block puzzle.
 
