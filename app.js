@@ -31,10 +31,13 @@ const SHAPE_POOL = [
   ...rotations4(L_SMALL), ...rotations4(L_LARGE),
 ];
 
-const OLD_PALETTE = ["#B8CFC0", "#A9C1DE", "#E7B8C2", "#EAD3A0", "#C9BCE0", "#E3C9A8"];
-const PALETTE = ["#76B28D", "#6C9BD2", "#DE8299", "#E6BC55", "#A48CD0", "#D3935A"];
+// Wcześniejsze palety: zapisany kolor zamieniamy na odpowiednik z obecnej.
+const OLD_PALETTES = [
+  ["#B8CFC0", "#A9C1DE", "#E7B8C2", "#EAD3A0", "#C9BCE0", "#E3C9A8"],
+  ["#76B28D", "#6C9BD2", "#DE8299", "#E6BC55", "#A48CD0", "#D3935A"],
+];
+const PALETTE = ["#7DAA62", "#5F97BE", "#CF6358", "#E8BC4E", "#9A7BB8", "#D98441"];
 const GRID_SIZE = 10;
-const LIFT = 56;
 
 // ==================== Storage helpers ====================
 const LS_HISTORY = "wbp-history";
@@ -54,9 +57,10 @@ function loadSettings() {
   try {
     const s = JSON.parse(localStorage.getItem(LS_SETTINGS) || "null");
     if (s) {
-      // Kolor zapisany przed zmianą palety zamieniamy na jego nowy odpowiednik.
-      const old = OLD_PALETTE.indexOf(s.singleColor);
-      if (old !== -1) s.singleColor = PALETTE[old];
+      for (const old of OLD_PALETTES) {
+        const i = old.indexOf(s.singleColor);
+        if (i !== -1) s.singleColor = PALETTE[i];
+      }
       return s;
     }
   } catch (e) {}
@@ -86,7 +90,6 @@ let sideSlot = null;
 let score = 0;
 let history = null; // single undo snapshot
 let gameOver = false;
-let flashCells = [];
 let runFinalized = true; // no run in progress yet at score 0
 
 function makeEmptyBoard() {
@@ -98,7 +101,9 @@ function deepCopyBoard(b) {
 function randomPiece() {
   const shape = SHAPE_POOL[Math.floor(Math.random() * SHAPE_POOL.length)];
   const color = settings.colorMode === "single" ? settings.singleColor : PALETTE[Math.floor(Math.random() * PALETTE.length)];
-  return { id: idSeq++, shape, color };
+  // grain: miejsce w fakturze drewna, z którego „wycięto” klocek
+  const grain = [Math.floor(Math.random() * 6), Math.floor(Math.random() * 6)];
+  return { id: idSeq++, shape, color, grain };
 }
 function canPlace(b, shape, anchorR, anchorC) {
   for (const [dr, dc] of shape) {
@@ -160,88 +165,81 @@ function buildBoardDom() {
   }
 }
 
-function renderBoard(dragPreview) {
+// Nakłada kolor i słoje. Faktura ma rozmiar 6 x 6 pól i łączy się bez szwu,
+// więc słoje biegną przez cały klocek i nie zmieniają się po położeniu.
+function grainPos(grain, r, c) {
+  return `${((grain[1] + c) % 6) * 20}% ${((grain[0] + r) % 6) * 20}%`;
+}
+function paintWood(el, color, pos) {
+  el.classList.add("wood");
+  el.style.backgroundColor = color;
+  el.style.backgroundPosition = pos;
+}
+
+function renderBoard() {
   for (let r = 0; r < GRID_SIZE; r++) {
     for (let c = 0; c < GRID_SIZE; c++) {
       const el = cellEls[r][c];
-      const cellColor = board[r][c];
-      const key = `${r}-${c}`;
-      const flashing = flashCells.some(([fr, fc]) => fr === r && fc === c);
-      el.classList.remove("preview-invalid", "filled");
-      if (flashing) {
-        el.style.background = "#FFFFFF";
-      } else if (dragPreview && dragPreview.validSet.has(key)) {
-        el.style.background = dragPreview.color;
-      } else if (dragPreview && dragPreview.invalidSet.has(key)) {
-        el.classList.add("preview-invalid");
-        el.style.background = "";
-      } else {
-        el.style.background = cellColor || "";
-        if (cellColor) el.classList.add("filled");
-      }
+      const cell = board[r][c];
+      el.className = "cell";
+      el.removeAttribute("style");
+      if (cell) paintWood(el, cell.color, cell.pos);
     }
   }
 }
 
-function renderShapeGrid(container, shape, color, cellSize) {
+function renderShapeGrid(container, piece, pitch, gap) {
   container.innerHTML = "";
-  container.className = "shape-grid";
-  const { maxR, maxC } = shapeDims(shape);
-  container.style.width = maxC * cellSize + "px";
-  container.style.height = maxR * cellSize + "px";
-  shape.forEach(([r, c]) => {
+  const { maxR, maxC } = shapeDims(piece.shape);
+  container.style.width = maxC * pitch - gap + "px";
+  container.style.height = maxR * pitch - gap + "px";
+  piece.shape.forEach(([r, c]) => {
     const div = document.createElement("div");
     div.className = "shape-cell";
-    div.style.left = c * cellSize + "px";
-    div.style.top = r * cellSize + "px";
-    div.style.width = cellSize - 2 + "px";
-    div.style.height = cellSize - 2 + "px";
-    div.style.background = color;
+    div.style.left = c * pitch + "px";
+    div.style.top = r * pitch + "px";
+    div.style.width = div.style.height = pitch - gap + "px";
+    paintWood(div, piece.color, grainPos(piece.grain, r, c));
     container.appendChild(div);
   });
 }
 
-function renderTray(draggingId) {
+function trayPitch(shape) {
+  const { maxR, maxC } = shapeDims(shape);
+  return Math.min(17, 62 / Math.max(maxR, maxC));
+}
+function makeTrayShape(piece) {
+  const inner = document.createElement("div");
+  inner.className = "shape-grid";
+  renderShapeGrid(inner, piece, trayPitch(piece.shape), 2);
+  return inner;
+}
+
+const shownPieces = new Set(); // klocki, które już się pojawiły (bez ponownej animacji)
+function renderTray() {
   trayEl.innerHTML = "";
   pieces.forEach((piece, idx) => {
     const tile = document.createElement("div");
     tile.className = "piece-tile";
-    tile.dataset.source = "tray";
     tile.dataset.idx = idx;
     if (piece) {
-      if (draggingId === piece.id) tile.classList.add("dimmed");
-      const { maxR, maxC } = shapeDims(piece.shape);
-      const dim = Math.max(maxR, maxC);
-      const cellSize = Math.min(16, 60 / dim);
-      const inner = document.createElement("div");
+      const inner = makeTrayShape(piece);
+      if (!shownPieces.has(piece.id)) {
+        shownPieces.add(piece.id);
+        inner.classList.add("appear");
+        inner.style.animationDelay = idx * 60 + "ms";
+      }
       tile.appendChild(inner);
-      renderShapeGrid(inner, piece.shape, piece.color, cellSize);
     }
     trayEl.appendChild(tile);
   });
 }
 
-function renderSideSlot(draggingId, overSide) {
+function renderSideSlot() {
   sideSlotEl.innerHTML = "";
-  sideSlotEl.classList.remove("filled", "active", "dimmed");
-  sideSlotEl.dataset.source = "side";
-  if (overSide) sideSlotEl.classList.add("active");
-  if (sideSlot) {
-    sideSlotEl.classList.add("filled");
-    sideSlotEl.style.setProperty("--piece-color", sideSlot.color);
-    sideSlotEl.style.borderColor = sideSlot.color;
-    sideSlotEl.style.background = overSide ? "#F3EEFA" : "#FFFFFF";
-    if (draggingId === sideSlot.id) sideSlotEl.classList.add("dimmed");
-    const { maxR, maxC } = shapeDims(sideSlot.shape);
-    const dim = Math.max(maxR, maxC);
-    const cellSize = Math.min(16, 60 / dim);
-    const inner = document.createElement("div");
-    sideSlotEl.appendChild(inner);
-    renderShapeGrid(inner, sideSlot.shape, sideSlot.color, cellSize);
-  } else {
-    sideSlotEl.style.borderColor = overSide ? "#C9BCE0" : "#DBD6CC";
-    sideSlotEl.style.background = overSide ? "#F3EEFA" : "transparent";
-  }
+  sideSlotEl.classList.remove("active");
+  sideSlotEl.classList.toggle("filled", !!sideSlot);
+  if (sideSlot) sideSlotEl.appendChild(makeTrayShape(sideSlot));
 }
 
 function renderScores() {
@@ -263,10 +261,10 @@ function renderOverlay() {
   }
 }
 
-function renderAll(dragPreview) {
-  renderBoard(dragPreview);
-  renderTray(dragPreview ? dragPreview.pieceId : null);
-  renderSideSlot(dragPreview ? dragPreview.pieceId : null, dragPreview ? dragPreview.overSide : false);
+function renderAll() {
+  renderBoard();
+  renderTray();
+  renderSideSlot();
   renderScores();
   renderUndoButtons();
   renderOverlay();
@@ -307,69 +305,82 @@ function takeSnapshot() {
   };
 }
 
-function commitPlacement(piece, source, index, anchorR, anchorC) {
-  if (!canPlace(board, piece.shape, anchorR, anchorC)) {
-    // Invalid drop: nothing changes, just reset the visuals so the piece
-    // visibly snaps back to the tray instead of looking stuck/half-hidden.
-    renderAll(null);
-    return;
+function fullLines(b) {
+  const rows = [], cols = [];
+  for (let i = 0; i < GRID_SIZE; i++) {
+    if (b[i].every(Boolean)) rows.push(i);
+    if (b.every((row) => row[i])) cols.push(i);
   }
-  const snap = takeSnapshot();
-
-  const newBoard = deepCopyBoard(board);
-  for (const [dr, dc] of piece.shape) newBoard[anchorR + dr][anchorC + dc] = piece.color;
-
-  const fullRows = [];
-  const fullCols = [];
-  for (let r = 0; r < GRID_SIZE; r++) if (newBoard[r].every((cell) => cell)) fullRows.push(r);
-  for (let c = 0; c < GRID_SIZE; c++) if (newBoard.every((row) => row[c])) fullCols.push(c);
-
-  const cellsToFlash = [];
-  fullRows.forEach((r) => cellsToFlash.push(...Array.from({ length: GRID_SIZE }, (_, c) => [r, c])));
-  fullCols.forEach((c) => cellsToFlash.push(...Array.from({ length: GRID_SIZE }, (_, r) => [r, c])));
-
-  const linesCleared = fullRows.length + fullCols.length;
-  let gained = piece.shape.length;
-  if (linesCleared > 0) {
-    gained += 10 * linesCleared * lineMultiplier(linesCleared);
+  return { rows, cols };
+}
+function withPiece(b, piece, anchorR, anchorC) {
+  const next = deepCopyBoard(b);
+  for (const [dr, dc] of piece.shape) {
+    next[anchorR + dr][anchorC + dc] = { color: piece.color, pos: grainPos(piece.grain, dr, dc) };
   }
+  return next;
+}
 
-  history = snap;
-  board = newBoard;
-  score += gained;
+// from: przesunięcie (px) między miejscem puszczenia klocka a jego polem
+function commitPlacement(piece, source, index, anchorR, anchorC, from) {
+  if (!canPlace(board, piece.shape, anchorR, anchorC)) return;
+  history = takeSnapshot();
+
+  const filled = withPiece(board, piece, anchorR, anchorC);
+  const { rows, cols } = fullLines(filled);
+  const lines = rows.length + cols.length;
+
+  // Stan gry od razu jest ostateczny; znikanie linii to tylko animacja na wierzchu.
+  board = filled.map((row, r) => row.map((cell, c) => (rows.includes(r) || cols.includes(c) ? null : cell)));
+  score += piece.shape.length + (lines > 0 ? 10 * lines * lineMultiplier(lines) : 0);
   runFinalized = false;
 
   if (source === "tray") {
-    let updated = pieces.map((p, i) => (i === index ? null : p));
-    updated = refillIfNeeded(updated);
-    pieces = updated;
-  } else if (source === "side") {
+    pieces = refillIfNeeded(pieces.map((p, i) => (i === index ? null : p)));
+  } else {
     sideSlot = null;
   }
+  checkGameOver();
+  renderAll();
 
-  if (linesCleared === 0) {
-    // No animation pending: the board shown right now IS the final state.
-    checkGameOver();
-  }
-  renderAll(null);
+  const placed = new Set(piece.shape.map(([dr, dc]) => `${anchorR + dr}-${anchorC + dc}`));
+  const settle = (el) => {
+    el.style.setProperty("--dx", from.x + "px");
+    el.style.setProperty("--dy", from.y + "px");
+    el.classList.add("settle");
+  };
+  placed.forEach((key) => {
+    const [r, c] = key.split("-").map(Number);
+    if (board[r][c]) settle(cellEls[r][c]);
+  });
+  if (lines > 0) animateClear(filled, placed, settle, anchorR, anchorC);
+}
 
-  if (linesCleared > 0) {
-    flashCells = cellsToFlash;
-    renderBoard(null);
-    setTimeout(() => {
-      const cleared = deepCopyBoard(board);
-      fullRows.forEach((r) => { for (let c = 0; c < GRID_SIZE; c++) cleared[r][c] = null; });
-      fullCols.forEach((c) => { for (let r = 0; r < GRID_SIZE; r++) cleared[r][c] = null; });
-      board = cleared;
-      flashCells = [];
-      // Only now, once the cleared lines have actually freed up space, do we
-      // check whether any move is still possible — checking before this
-      // point used a board that still looked full and caused false
-      // "game over" right after a big clear.
-      checkGameOver();
-      renderAll(null);
-    }, 220);
+// Kopie usuniętych pól znikają falą, zaczynając od położonego klocka.
+function animateClear(filled, placed, settle, anchorR, anchorC) {
+  const layer = document.createElement("div");
+  layer.className = "clear-layer";
+  let last = 0;
+  for (let r = 0; r < GRID_SIZE; r++) {
+    for (let c = 0; c < GRID_SIZE; c++) {
+      if (!filled[r][c] || board[r][c]) continue;
+      const src = cellEls[r][c];
+      const el = document.createElement("div");
+      el.className = "clear-cell";
+      el.style.cssText = `left:${src.offsetLeft}px;top:${src.offsetTop}px;width:${src.offsetWidth}px;height:${src.offsetHeight}px`;
+      const inner = document.createElement("div");
+      inner.className = "clear-inner";
+      paintWood(inner, filled[r][c].color, filled[r][c].pos);
+      const delay = 130 + 28 * (Math.abs(r - anchorR) + Math.abs(c - anchorC));
+      last = Math.max(last, delay);
+      inner.style.animationDelay = delay + "ms";
+      if (placed.has(`${r}-${c}`)) settle(el);
+      el.appendChild(inner);
+      layer.appendChild(el);
+    }
   }
+  boardEl.appendChild(layer);
+  setTimeout(() => layer.remove(), last + 400);
 }
 
 function commitSetAside(piece, index) {
@@ -379,19 +390,18 @@ function commitSetAside(piece, index) {
   pieces = refillIfNeeded(pieces.map((p, i) => (i === index ? null : p)));
   runFinalized = false;
   checkGameOver();
-  renderAll(null);
+  renderAll();
 }
 
 function handleUndo() {
-  if (!history) return;
+  if (!history || drag) return;
   board = history.board;
   pieces = history.pieces;
   sideSlot = history.sideSlot;
   score = history.score;
   history = null;
   gameOver = false;
-  flashCells = [];
-  renderAll(null);
+  renderAll();
 }
 
 function startNewGame() {
@@ -405,111 +415,194 @@ function startNewGame() {
   sideSlot = null;
   score = 0;
   gameOver = false;
-  flashCells = [];
   history = null;
   runFinalized = true;
-  renderAll(null);
+  renderAll();
 }
 
 // ==================== Drag handling (pointer events: touch + mouse + pen) ====================
-let dragState = null; // {piece, source, index, pointerId}
+// W trakcie przeciągania zmienia się tylko położenie klocka (transform, raz na
+// klatkę) i podgląd na planszy, gdy klocek przejdzie nad inne pole.
+const DRAG_START = 10; // px: krótsze dotknięcie nie stawia klocka
+const SNAP = 0.8; // w polach: jak daleko klocek „przyciąga” wolne miejsce
+let drag = null;
+let flyBack = null; // trwający powrót klocka na miejsce
 
-function computeDragPreview(piece, clientX, clientY) {
+function boardMetrics() {
   const rect = boardEl.getBoundingClientRect();
-  const cellSize = rect.width / GRID_SIZE;
-  const { maxR, maxC } = shapeDims(piece.shape);
-  const shapeW = maxC * cellSize, shapeH = maxR * cellSize;
-  const ghostX = clientX;
-  const ghostY = clientY - LIFT; // the point the floating piece is actually drawn around
-  const topLeftX = ghostX - shapeW / 2;
-  const topLeftY = ghostY - shapeH / 2;
-  let anchorC = Math.round((topLeftX - rect.left) / cellSize);
-  let anchorR = Math.round((topLeftY - rect.top) / cellSize);
-
-  const withinLoose =
-    ghostY >= rect.top - cellSize &&
-    ghostY <= rect.bottom + cellSize &&
-    ghostX >= rect.left - cellSize &&
-    ghostX <= rect.right + cellSize;
-
-  // Both zones are checked against the SAME point (the visible floating
-  // piece), so they can never both claim the same physical spot — the board
-  // and the side slot don't visually overlap on screen.
-  const srect = sideSlotEl.getBoundingClientRect();
-  const overSide =
-    ghostX >= srect.left - 16 && ghostX <= srect.right + 16 &&
-    ghostY >= srect.top - 16 && ghostY <= srect.bottom + 16;
-
-  const overBoard = withinLoose && !overSide;
-
-  const validSet = new Set();
-  const invalidSet = new Set();
-  if (overBoard) {
-    // Clamp so the whole piece always stays within the board, even if the
-    // finger drags past the edge — it just sticks fully inside at the border.
-    anchorC = Math.max(0, Math.min(GRID_SIZE - maxC, anchorC));
-    anchorR = Math.max(0, Math.min(GRID_SIZE - maxR, anchorR));
-    const ok = canPlace(board, piece.shape, anchorR, anchorC);
-    piece.shape.forEach(([dr, dc]) => {
-      const r = anchorR + dr, c = anchorC + dc;
-      if (ok) validSet.add(`${r}-${c}`);
-      else invalidSet.add(`${r}-${c}`);
-    });
-  }
-
-  return { anchorR, anchorC, validSet, invalidSet, overBoard, overSide, color: piece.color, pieceId: piece.id };
+  const gap = parseFloat(getComputedStyle(boardEl).columnGap) || 0;
+  return { left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom, gap, pitch: (rect.width + gap) / GRID_SIZE };
 }
 
-function updateFloatingPiece(clientX, clientY, piece) {
-  const y = clientY - LIFT;
-  const cellSize = 30;
+// Najbliższe miejsce dla klocka, którego lewy górny róg jest w punkcie (x, y).
+function findAnchor(piece, x, y, m) {
   const { maxR, maxC } = shapeDims(piece.shape);
+  const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const fr = clamp((y - m.top) / m.pitch, GRID_SIZE - maxR);
+  const fc = clamp((x - m.left) / m.pitch, GRID_SIZE - maxC);
+  const r0 = Math.round(fr), c0 = Math.round(fc);
+  if (canPlace(board, piece.shape, r0, c0)) return { r: r0, c: c0, ok: true };
+  let best = null;
+  for (let r = r0 - 1; r <= r0 + 1; r++) {
+    for (let c = c0 - 1; c <= c0 + 1; c++) {
+      const dist = Math.hypot(r - fr, c - fc);
+      if (dist <= SNAP && (!best || dist < best.dist) && canPlace(board, piece.shape, r, c)) best = { r, c, ok: true, dist };
+    }
+  }
+  return best || { r: r0, c: c0, ok: false };
+}
+
+function locate() {
+  const { piece, source, m, w, h } = drag;
+  const cx = drag.tx, cy = drag.ty; // środek klocka
+  const s = drag.slotRect;
+  const inSlot = (x, y) => x >= s.left - 16 && x <= s.right + 16 && y >= s.top - 16 && y <= s.bottom + 16;
+  const belowBoard = cy > m.bottom;
+  if (belowBoard && (inSlot(cx, cy) || inSlot(drag.px, drag.py))) {
+    return { overSide: source === "tray" && !sideSlot };
+  }
+  const half = m.pitch / 2;
+  if (cx < m.left - half || cx > m.right + half || cy < m.top - half || cy > m.bottom + half) return {};
+  return { anchor: findAnchor(piece, cx - w / 2, cy - h / 2, m) };
+}
+
+function showPreview(spot) {
+  const a = spot.anchor;
+  const key = a ? `${a.r}-${a.c}-${a.ok}` : spot.overSide ? "side" : "";
+  if (key === drag.key) return;
+  drag.key = key;
+  clearPreview();
+  sideSlotEl.classList.toggle("active", !!spot.overSide);
+  if (!a) return;
+  drag.piece.shape.forEach(([dr, dc]) => {
+    const el = cellEls[a.r + dr][a.c + dc];
+    el.classList.add(a.ok ? "preview-valid" : "preview-invalid");
+    el.style.setProperty("--ghost", drag.piece.color);
+    drag.marked.push(el);
+  });
+  if (!a.ok) return;
+  // Podświetl linie, które ten ruch domknie.
+  const { rows, cols } = fullLines(withPiece(board, drag.piece, a.r, a.c));
+  for (let i = 0; i < GRID_SIZE; i++) {
+    rows.forEach((r) => { cellEls[r][i].classList.add("will-clear"); drag.marked.push(cellEls[r][i]); });
+    cols.forEach((c) => { cellEls[i][c].classList.add("will-clear"); drag.marked.push(cellEls[i][c]); });
+  }
+}
+function clearPreview() {
+  drag.marked.forEach((el) => {
+    el.classList.remove("preview-valid", "preview-invalid", "will-clear");
+    el.style.removeProperty("--ghost");
+  });
+  drag.marked = [];
+  sideSlotEl.classList.remove("active");
+}
+
+function setFloating(x, y, scale, w, h) {
+  floatingPieceEl.style.transform = `translate3d(${x - w / 2}px, ${y - h / 2}px, 0) scale(${scale})`;
+}
+
+function dragFrame(now) {
+  if (!drag) return;
+  const dt = Math.min(50, now - drag.last);
+  drag.last = now;
+  // Klocek płynnie dogania palec, tak samo szybko przy 60 i 120 Hz.
+  const k = 1 - Math.exp(-dt / 28);
+  drag.x += (drag.tx - drag.x) * k;
+  drag.y += (drag.ty - drag.y) * k;
+  drag.scale += (1 - drag.scale) * (1 - Math.exp(-dt / 45));
+  setFloating(drag.x, drag.y, drag.scale, drag.w, drag.h);
+  if (drag.dirty) {
+    drag.dirty = false;
+    showPreview(drag.moved ? locate() : {});
+  }
+  drag.raf = requestAnimationFrame(dragFrame);
+}
+
+function pointTo(e) {
+  drag.px = e.clientX;
+  drag.py = e.clientY;
+  drag.tx = e.clientX;
+  // Palec jest zawsze pod klockiem i go nie zasłania.
+  drag.ty = e.clientY - drag.h / 2 - (e.pointerType === "mouse" ? 8 : 34);
+  if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > DRAG_START) drag.moved = true;
+  drag.dirty = true;
+}
+
+function startDrag(e, piece, source, index, originEl) {
+  if (!piece || gameOver || drag) return;
+  e.preventDefault();
+  if (flyBack) flyBack();
+  const m = boardMetrics();
+  const { maxR, maxC } = shapeDims(piece.shape);
+  const shapeEl = originEl.querySelector(".shape-grid");
+  const o = shapeEl.getBoundingClientRect();
+  drag = {
+    piece, source, index, m, shapeEl,
+    pointerId: e.pointerId,
+    slotRect: sideSlotEl.getBoundingClientRect(),
+    w: maxC * m.pitch - m.gap, h: maxR * m.pitch - m.gap,
+    x: o.left + o.width / 2, y: o.top + o.height / 2,
+    scale: trayPitch(piece.shape) / m.pitch,
+    startX: e.clientX, startY: e.clientY,
+    moved: false, marked: [], key: "", last: performance.now(),
+  };
+  drag.home = { x: drag.x, y: drag.y, scale: drag.scale };
+  renderShapeGrid(floatingPieceEl, piece, m.pitch, m.gap);
+  setFloating(drag.x, drag.y, drag.scale, drag.w, drag.h);
   floatingPieceEl.classList.remove("hidden");
-  floatingPieceEl.style.left = clientX - (maxC * cellSize) / 2 + "px";
-  floatingPieceEl.style.top = y - (maxR * cellSize) / 2 + "px";
-  renderShapeGrid(floatingPieceEl, piece.shape, piece.color, cellSize);
+  shapeEl.classList.add("lifted");
+  pointTo(e);
+  drag.raf = requestAnimationFrame(dragFrame);
+  window.addEventListener("pointermove", onPointerMove);
+  window.addEventListener("pointerup", onPointerEnd);
+  window.addEventListener("pointercancel", onPointerEnd);
 }
 
-function onPointerMoveWindow(e) {
-  if (!dragState || e.pointerId !== dragState.pointerId) return;
-  e.preventDefault();
-  const preview = computeDragPreview(dragState.piece, e.clientX, e.clientY);
-  dragState.preview = preview;
-  updateFloatingPiece(e.clientX, e.clientY, dragState.piece);
-  renderAll(preview);
+function onPointerMove(e) {
+  if (drag && e.pointerId === drag.pointerId) pointTo(e);
 }
 
-function endDrag() {
-  if (!dragState) return;
-  const { piece, source, index, preview } = dragState;
-  if (preview && preview.overSide && source === "tray" && sideSlot === null) {
-    commitSetAside(piece, index);
-  } else if (preview && preview.overBoard) {
-    commitPlacement(piece, source, index, preview.anchorR, preview.anchorC);
+function onPointerEnd(e) {
+  if (!drag || e.pointerId !== drag.pointerId) return;
+  const cancelled = e.type === "pointercancel";
+  if (!cancelled) pointTo(e);
+  const d = drag;
+  const spot = !cancelled && d.moved ? locate() : {};
+  cancelAnimationFrame(d.raf);
+  clearPreview();
+  drag = null;
+  window.removeEventListener("pointermove", onPointerMove);
+  window.removeEventListener("pointerup", onPointerEnd);
+  window.removeEventListener("pointercancel", onPointerEnd);
+
+  if (spot.overSide) {
+    floatingPieceEl.classList.add("hidden");
+    commitSetAside(d.piece, d.index);
+  } else if (spot.anchor && spot.anchor.ok) {
+    floatingPieceEl.classList.add("hidden");
+    const { r, c } = spot.anchor;
+    commitPlacement(d.piece, d.source, d.index, r, c, {
+      x: d.x - d.w / 2 - (d.m.left + c * d.m.pitch),
+      y: d.y - d.h / 2 - (d.m.top + r * d.m.pitch),
+    });
   } else {
-    renderAll(null);
+    returnHome(d);
   }
-  window.removeEventListener("pointermove", onPointerMoveWindow);
-  window.removeEventListener("pointerup", onPointerUpWindow);
-  window.removeEventListener("pointercancel", onPointerUpWindow);
-  dragState = null;
-  floatingPieceEl.classList.add("hidden");
 }
 
-function onPointerUpWindow(e) {
-  if (!dragState || e.pointerId !== dragState.pointerId) return;
-  endDrag();
-}
-
-function startDrag(e, piece, source, index) {
-  if (!piece || gameOver) return;
-  e.preventDefault();
-  dragState = { piece, source, index, pointerId: e.pointerId, preview: null };
-  updateFloatingPiece(e.clientX, e.clientY, piece);
-  renderAll({ validSet: new Set(), invalidSet: new Set(), overSide: false, pieceId: piece.id, color: piece.color });
-  window.addEventListener("pointermove", onPointerMoveWindow, { passive: false });
-  window.addEventListener("pointerup", onPointerUpWindow);
-  window.addEventListener("pointercancel", onPointerUpWindow);
+// Ruch nieudany: klocek wraca płynnie na swoje miejsce.
+function returnHome(d) {
+  const finish = () => {
+    clearTimeout(timer);
+    flyBack = null;
+    floatingPieceEl.classList.remove("returning");
+    floatingPieceEl.classList.add("hidden");
+    d.shapeEl.classList.remove("lifted");
+  };
+  const timer = setTimeout(finish, 240);
+  flyBack = finish;
+  floatingPieceEl.classList.add("returning");
+  setFloating(d.home.x, d.home.y, d.home.scale, d.w, d.h);
 }
 
 trayEl.addEventListener("pointerdown", (e) => {
@@ -517,12 +610,12 @@ trayEl.addEventListener("pointerdown", (e) => {
   if (!tile) return;
   const idx = parseInt(tile.dataset.idx, 10);
   const piece = pieces[idx];
-  startDrag(e, piece, "tray", idx);
+  startDrag(e, piece, "tray", idx, tile);
 });
 
 sideSlotEl.addEventListener("pointerdown", (e) => {
   if (!sideSlot) return;
-  startDrag(e, sideSlot, "side", null);
+  startDrag(e, sideSlot, "side", null, sideSlotEl);
 });
 
 // ==================== Buttons ====================
@@ -557,7 +650,7 @@ function renderSettingsUI() {
   PALETTE.forEach((color) => {
     const sw = document.createElement("button");
     sw.className = "swatch";
-    sw.style.background = color;
+    paintWood(sw, color, "40% 60%");
     if (settings.singleColor === color) sw.classList.add("selected");
     sw.addEventListener("click", () => {
       settings.singleColor = color;
@@ -610,7 +703,7 @@ function renderRankings() {
 buildBoardDom();
 renderSettingsUI();
 checkGameOver();
-renderAll(null);
+renderAll();
 
 // ==================== PWA service worker ====================
 if ("serviceWorker" in navigator) {

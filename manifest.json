@@ -1,13 +1,13 @@
 {
   "name": "Klocki",
   "short_name": "Klocki",
-  "description": "Minimalistyczna, pastelowa gra typu block puzzle.",
+  "description": "Spokojna gra typu block puzzle z klockami z barwionego drewna.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#F6F4F0",
-  "theme_color": "#F6F4F0",
+  "background_color": "#DDB985",
+  "theme_color": "#DDB985",
   "icons": [
     { "src": "icons/icon-192-v2.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
     { "src": "icons/icon-512-v2.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }

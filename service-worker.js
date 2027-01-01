@@ -1,9 +1,11 @@
-const CACHE_NAME = "klocki-v3";
+const CACHE_NAME = "klocki-v4";
 const ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./app.js",
+  "./textures/deska.jpg",
+  "./textures/sloje.webp",
   "./manifest.json",
   "./icons/icon-192-v2.png",
   "./icons/icon-512-v2.png",

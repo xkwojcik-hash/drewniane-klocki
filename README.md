@@ -1,6 +1,6 @@
 # Klocki
 
-Minimalistyczna, pastelowa gra logiczna typu block puzzle.
+Spokojna gra logiczna typu block puzzle z klockami z barwionego drewna.
 
 ## Zasady
 
